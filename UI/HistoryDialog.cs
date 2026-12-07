@@ -13,13 +13,15 @@ public sealed class HistoryDialog : Form
     private RoundedButton _btn24h = null!;
     private RoundedButton _btn7d = null!;
     private RoundedButton _btnAll = null!;
+    private Label _lblOffendersTitle = null!;
+    private Label _lblOffenders = null!;
 
     public HistoryDialog(bool isEnglish)
     {
         _isEnglish = isEnglish;
 
         Text = isEnglish ? "LagDoctor - Lag Score History" : "LagDoctor - Lịch sử Lag Score";
-        Size = new Size(720, 460);
+        Size = new Size(720, 580);
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -70,10 +72,29 @@ public sealed class HistoryDialog : Form
         };
         Controls.Add(_lblSummary);
 
+        _lblOffendersTitle = new Label
+        {
+            Text = _isEnglish ? "Repeat offenders (apps most often the #1 lag cause, score ≥60):" : "Thủ phạm lặp lại (app thường là nguyên nhân #1 gây lag, điểm ≥60):",
+            Location = new Point(20, 398),
+            Size = new Size(668, 20),
+            Font = new Font("Segoe UI Semibold", 9f, FontStyle.Bold),
+            ForeColor = DarkTheme.TextPrimary
+        };
+        Controls.Add(_lblOffendersTitle);
+
+        _lblOffenders = new Label
+        {
+            Location = new Point(20, 422),
+            Size = new Size(668, 90),
+            ForeColor = DarkTheme.TextSecondary,
+            Font = new Font("Segoe UI", 9f)
+        };
+        Controls.Add(_lblOffenders);
+
         var btnClose = new RoundedButton
         {
             Text = _isEnglish ? "Close" : "Đóng",
-            Location = new Point(576, 398),
+            Location = new Point(576, 518),
             Size = new Size(112, 36),
             BackColor = DarkTheme.CardBgAlt,
             ForeColor = DarkTheme.TextPrimary
@@ -119,6 +140,13 @@ public sealed class HistoryDialog : Form
                 ? $"{_entries.Count} samples • Avg {avg}/100 • Peak {peak}/100 at {peakEntry.TimestampUtc.ToLocalTime():dd/MM HH:mm}"
                 : $"{_entries.Count} mẫu • TB {avg}/100 • Đỉnh {peak}/100 lúc {peakEntry.TimestampUtc.ToLocalTime():dd/MM HH:mm}";
         }
+
+        var offenders = LagHistoryStore.GetRepeatOffenders(_lookback);
+        _lblOffenders.Text = offenders.Count == 0
+            ? (_isEnglish ? "None — no app has repeatedly driven the Lag Score up in this range." : "Không có — chưa app nào lặp lại là nguyên nhân chính trong khoảng thời gian này.")
+            : string.Join(Environment.NewLine, offenders.Select((o, i) => _isEnglish
+                ? $"{i + 1}. {o.AppName} — {o.IncidentCount} episodes, avg score {o.AvgScore}/100"
+                : $"{i + 1}. {o.AppName} — {o.IncidentCount} lần, điểm TB {o.AvgScore}/100"));
 
         _chart.Invalidate();
     }

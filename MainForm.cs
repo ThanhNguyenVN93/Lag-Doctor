@@ -90,6 +90,7 @@ public sealed class MainForm : Form
     private RoundedButton _btnStartupHeavy = null!;
     private TextBox _txtStartupSearch = null!;
     private RoundedButton _btnRescanStartup = null!;
+    private RoundedButton _btnAutoStartLagDoctor = null!;
     private DataGridView _dgvStartup = null!;
 
     // Toast feedback
@@ -99,9 +100,12 @@ public sealed class MainForm : Form
     private const int TrayAlertThreshold = 70;
     private NotifyIcon _trayIcon = null!;
     private bool _trayAlertArmed = true; // re-arms once score drops back below threshold
+    private readonly bool _startHidden;
 
-    public MainForm()
+    public MainForm(bool startHidden = false)
     {
+        _startHidden = startHidden;
+
         Text = $"LagDoctor v{System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(2)} - Real-time Lag Diagnostics";
         Size = new Size(1300, 840);
         MinimumSize = new Size(1100, 720);
@@ -110,6 +114,14 @@ public sealed class MainForm : Form
         ForeColor = DarkTheme.TextPrimary;
         Font = new Font("Segoe UI", 9.5f);
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+
+        if (_startHidden)
+        {
+            // Start minimized + off the taskbar so the tray-launched background copy never flashes
+            // a full window on screen at logon; Shown still fires so telemetry/history logging starts.
+            WindowState = FormWindowState.Minimized;
+            ShowInTaskbar = false;
+        }
 
         HandleCreated += (_, _) => NativeInterop.EnableDarkTitleBar(Handle);
 
@@ -130,6 +142,7 @@ public sealed class MainForm : Form
             await RefreshTelemetryAsync();
             RefreshStartupList();
             _liveTimer.Start();
+            if (_startHidden) Hide();
         };
 
         FormClosing += (_, _) =>
@@ -163,6 +176,7 @@ public sealed class MainForm : Form
 
     private void RestoreFromTray()
     {
+        ShowInTaskbar = true;
         Show();
         WindowState = FormWindowState.Normal;
         Activate();
@@ -613,8 +627,33 @@ public sealed class MainForm : Form
 
     private void BuildStartupPage()
     {
-        var topBar = new Panel { Dock = DockStyle.Top, Height = 50, BackColor = DarkTheme.BgMain };
+        var topBar = new Panel { Dock = DockStyle.Top, Height = 80, BackColor = DarkTheme.BgMain };
         _pageStartup.Controls.Add(topBar);
+
+        _btnAutoStartLagDoctor = new RoundedButton
+        {
+            Location = new Point(2, 44),
+            Size = new Size(280, 28),
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+        };
+        _btnAutoStartLagDoctor.Click += (_, _) =>
+        {
+            bool target = !StartupAnalyzer.IsAutoStartEnabled();
+            if (StartupAnalyzer.SetAutoStart(target, out string err))
+            {
+                UpdateAutoStartButton();
+                _toast.ShowToast(
+                    target
+                        ? (_isEnglish ? "LagDoctor will launch in tray at Windows logon." : "LagDoctor sẽ tự chạy nền (tray) khi khởi động Windows.")
+                        : (_isEnglish ? "Auto-start disabled." : "Đã tắt tự khởi động cùng Windows."),
+                    DarkTheme.AccentCyan, 4000);
+            }
+            else
+            {
+                _toast.ShowToast($"[ERR] {err}", DarkTheme.DangerRed, 5000);
+            }
+        };
+        topBar.Controls.Add(_btnAutoStartLagDoctor);
 
         _lblStartupSummary = new Label
         {
@@ -960,6 +999,22 @@ public sealed class MainForm : Form
         _cardCpu.BottomRightText = _isEnglish
             ? $"Peak core {snap.CpuMaxCorePercent:F0}%"
             : $"Core cao nhất {snap.CpuMaxCorePercent:F0}%";
+
+        // If the plan is already High Performance but the CPU is still measurably capped below its
+        // max clock, the Power Plan fix can't explain it — the remaining common cause is thermal
+        // throttling (dust/thermal paste), which software can diagnose but not safely "fix".
+        if (snap.CpuMaxMhz > 0 && snap.CpuMhzLimit < snap.CpuMaxMhz
+            && snap.ActivePowerSchemeGuid == NativeInterop.PowerPlanHighPerformance)
+        {
+            int throttlePct = (int)(100 - (snap.CpuMhzLimit * 100.0 / snap.CpuMaxMhz));
+            if (throttlePct >= 5)
+            {
+                _cardCpu.Description = _isEnglish
+                    ? $"CPU capped {throttlePct}% below max MHz despite High Performance plan — likely overheating, check cooling/dust"
+                    : $"CPU bị giảm {throttlePct}% xung dù đã bật Hiệu suất cao — khả năng do quá nhiệt, kiểm tra tản nhiệt/bụi";
+            }
+        }
+
         _cardCpu.Invalidate();
 
         _cardDiskGpu.Title = "NVMe SSD & GPU";
@@ -1289,6 +1344,7 @@ public sealed class MainForm : Form
         _btnStartupHeavy.Text = _isEnglish ? "Heavy" : "Nặng máy";
         _txtStartupSearch.PlaceholderText = _isEnglish ? "Search startup..." : "Tìm startup...";
         _btnRescanStartup.Text = _isEnglish ? "Rescan Startup" : "Quét lại Startup";
+        UpdateAutoStartButton();
 
         UpdateTableTitle();
         UpdateSelectedProcessBar();
@@ -1306,6 +1362,17 @@ public sealed class MainForm : Form
             _ => "RAM & Pagefile"
         };
         _lblTableTitle.Text = _isEnglish ? $"Process List: {dimName}" : $"Danh sách Process: {dimName}";
+    }
+
+    private void UpdateAutoStartButton()
+    {
+        bool enabled = StartupAnalyzer.IsAutoStartEnabled();
+        _btnAutoStartLagDoctor.Text = enabled
+            ? (_isEnglish ? "✓ Auto-start with Windows (tray)" : "✓ Tự khởi động cùng Windows (tray)")
+            : (_isEnglish ? "Auto-start with Windows (tray)" : "Tự khởi động cùng Windows (tray)");
+        _btnAutoStartLagDoctor.BackColor = enabled ? DarkTheme.AccentGreen : DarkTheme.CardBgAlt;
+        _btnAutoStartLagDoctor.ForeColor = enabled ? Color.FromArgb(14, 22, 10) : DarkTheme.TextPrimary;
+        _btnAutoStartLagDoctor.Invalidate();
     }
 
     private void UpdateFilterButtons()

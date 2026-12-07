@@ -272,6 +272,42 @@ public static class StartupAnalyzer
         }
     }
 
+    private const string AutoStartValueName = "LagDoctor";
+
+    /// <summary>Whether LagDoctor itself is registered to launch at Windows logon (HKCU Run key, pointing at the current exe with --tray).</summary>
+    public static bool IsAutoStartEnabled()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunSubKey, false);
+            string? cmd = key?.GetValue(AutoStartValueName)?.ToString();
+            return !string.IsNullOrEmpty(cmd) && cmd.Contains(Application.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool SetAutoStart(bool enable, out string error)
+    {
+        error = string.Empty;
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunSubKey, true);
+            if (enable)
+                key.SetValue(AutoStartValueName, $"\"{Application.ExecutablePath}\" --tray", RegistryValueKind.String);
+            else
+                key.DeleteValue(AutoStartValueName, false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
     private static string ExtractExePath(string command)
     {
         string trimmed = command.Trim();
