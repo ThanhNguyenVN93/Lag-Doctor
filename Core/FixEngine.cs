@@ -143,9 +143,11 @@ public static class FixEngine
                             }
                         }
                     }
-                    results.Add(isEnglish
-                        ? $"[OK] Trimmed working set on {trimmed} processes."
-                        : $"[OK] Đã giải phóng RAM đệm cho {trimmed} process.");
+                    results.Add(FormatResult(trimmed, act.TargetPids.Count, isEnglish,
+                        okEn: n => $"[OK] Trimmed working set on {n} processes.",
+                        okVi: n => $"[OK] Đã giải phóng RAM đệm cho {n} process.",
+                        failEn: "[FAILED] Could not trim — process may be protected or owned by another user (needs Admin).",
+                        failVi: "[THẤT BẠI] Không giải phóng được RAM — process có thể được Windows bảo vệ hoặc thuộc user khác (cần quyền Admin)."));
                     break;
                 }
 
@@ -184,9 +186,11 @@ public static class FixEngine
                         }
                         catch { }
                     }
-                    results.Add(isEnglish
-                        ? $"[OK] Lowered priority for {act.TargetApp} ({changed} processes)."
-                        : $"[OK] Đã hạ ưu tiên CPU cho {act.TargetApp} ({changed} process).");
+                    results.Add(FormatResult(changed, act.TargetPids.Count, isEnglish,
+                        okEn: n => $"[OK] Lowered priority for {act.TargetApp} ({n} processes).",
+                        okVi: n => $"[OK] Đã hạ ưu tiên CPU cho {act.TargetApp} ({n} process).",
+                        failEn: $"[FAILED] Could not lower priority for {act.TargetApp} — it may be protected or owned by another user (needs Admin).",
+                        failVi: $"[THẤT BẠI] Không hạ được ưu tiên CPU cho {act.TargetApp} — process có thể được Windows bảo vệ hoặc thuộc user khác (cần quyền Admin)."));
                     break;
                 }
 
@@ -203,9 +207,11 @@ public static class FixEngine
                         }
                         catch { }
                     }
-                    results.Add(isEnglish
-                        ? $"[OK] Closed {act.TargetApp} ({killed} processes)."
-                        : $"[OK] Đã đóng {act.TargetApp} ({killed} process).");
+                    results.Add(FormatResult(killed, act.TargetPids.Count, isEnglish,
+                        okEn: n => $"[OK] Closed {act.TargetApp} ({n} processes).",
+                        okVi: n => $"[OK] Đã đóng {act.TargetApp} ({n} process).",
+                        failEn: $"[FAILED] Could not close {act.TargetApp} — Windows protects this process (common for System/svchost), or it's owned by another user (needs Admin).",
+                        failVi: $"[THẤT BẠI] Không đóng được {act.TargetApp} — Windows bảo vệ process này (thường gặp ở System/svchost), hoặc thuộc user khác (cần quyền Admin)."));
                     break;
                 }
 
@@ -221,5 +227,16 @@ public static class FixEngine
         }
 
         return results;
+    }
+
+    // Reports [OK] only when at least one targeted process actually succeeded; otherwise [FAILED]
+    // with a reason, instead of a silent "[OK] ... (0 processes)" that looks like success at a
+    // glance but did nothing — the usual cause is a protected/System process or one owned by
+    // another user, which needs Admin (see Program.cs's try-elevate-with-fallback).
+    private static string FormatResult(int succeeded, int total, bool isEnglish,
+        Func<int, string> okEn, Func<int, string> okVi, string failEn, string failVi)
+    {
+        if (succeeded > 0) return isEnglish ? okEn(succeeded) : okVi(succeeded);
+        return isEnglish ? failEn : failVi;
     }
 }
