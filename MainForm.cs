@@ -52,6 +52,7 @@ public sealed class MainForm : Form
     private RoundedButton _btnDeepScan = null!;
     private Label _lblLiveStatus = null!;
     private RoundedButton _btnExportAi = null!;
+    private RoundedButton _btnHistory = null!;
     private Panel _deepScanBar = null!;
 
     // Metric cards & Equalizer
@@ -94,6 +95,11 @@ public sealed class MainForm : Form
     // Toast feedback
     private ToastBanner _toast = null!;
 
+    // Tray alert (Lag Score threshold while minimized)
+    private const int TrayAlertThreshold = 70;
+    private NotifyIcon _trayIcon = null!;
+    private bool _trayAlertArmed = true; // re-arms once score drops back below threshold
+
     public MainForm()
     {
         Text = $"LagDoctor v{System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(2)} - Real-time Lag Diagnostics";
@@ -108,6 +114,7 @@ public sealed class MainForm : Form
         HandleCreated += (_, _) => NativeInterop.EnableDarkTitleBar(Handle);
 
         BuildLayout();
+        BuildTrayIcon();
         ApplyLocalization();
 
         _liveTimer.Interval = 2500;
@@ -129,7 +136,56 @@ public sealed class MainForm : Form
         {
             _liveTimer.Stop();
             _telemetry.Dispose();
+            _trayIcon.Visible = false;
+            _trayIcon.Dispose();
         };
+    }
+
+    private void BuildTrayIcon()
+    {
+        var menu = new ContextMenuStrip();
+        var openItem = menu.Items.Add(_isEnglish ? "Open LagDoctor" : "Mở LagDoctor");
+        openItem.Click += (_, _) => RestoreFromTray();
+        menu.Items.Add(new ToolStripSeparator());
+        var exitItem = menu.Items.Add(_isEnglish ? "Exit" : "Thoát");
+        exitItem.Click += (_, _) => Close();
+
+        _trayIcon = new NotifyIcon
+        {
+            Icon = Icon,
+            Text = "LagDoctor",
+            Visible = true,
+            ContextMenuStrip = menu
+        };
+        _trayIcon.DoubleClick += (_, _) => RestoreFromTray();
+        _trayIcon.BalloonTipClicked += (_, _) => RestoreFromTray();
+    }
+
+    private void RestoreFromTray()
+    {
+        Show();
+        WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    private void CheckTrayAlert(SystemSnapshot snap)
+    {
+        if (snap.OverallLagScore >= TrayAlertThreshold)
+        {
+            if (WindowState == FormWindowState.Minimized && _trayAlertArmed)
+            {
+                _trayAlertArmed = false;
+                string title = _isEnglish ? "LagDoctor - High lag detected" : "LagDoctor - Phát hiện lag nặng";
+                string body = _isEnglish
+                    ? $"Lag Score {snap.OverallLagScore}/100 ({SeverityText(snap.OverallSeverity)}). Click to open and fix."
+                    : $"Lag Score {snap.OverallLagScore}/100 ({SeverityText(snap.OverallSeverity)}). Nhấn để mở và xử lý.";
+                _trayIcon.ShowBalloonTip(8000, title, body, ToolTipIcon.Warning);
+            }
+        }
+        else
+        {
+            _trayAlertArmed = true;
+        }
     }
 
     private void BuildLayout()
@@ -309,6 +365,17 @@ public sealed class MainForm : Form
         };
         _btnExportAi.Click += (_, _) => ExportAiLog();
         toolbar.Controls.Add(_btnExportAi);
+
+        _btnHistory = new RoundedButton
+        {
+            Size = new Size(104, 34),
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            Location = new Point(toolbar.Width - 248, 4),
+            BackColor = DarkTheme.CardBgAlt,
+            Font = new Font("Segoe UI Semibold", 9f, FontStyle.Bold)
+        };
+        _btnHistory.Click += (_, _) => ShowHistoryDialog();
+        toolbar.Controls.Add(_btnHistory);
 
         // Deep scan progress strip
         _deepScanBar = new Panel
@@ -806,6 +873,9 @@ public sealed class MainForm : Form
             var snap = await Task.Run(() => _telemetry.CaptureSnapshot());
             _latestSnapshot = snap;
 
+            LagHistoryStore.AppendIfDue(snap, TimeSpan.FromMinutes(1));
+            CheckTrayAlert(snap);
+
             _cardRam.PushHistory(snap.RamScore);
             _cardHandles.PushHistory(snap.HandlesScore);
             _cardCpu.PushHistory(snap.CpuScore);
@@ -1132,6 +1202,12 @@ public sealed class MainForm : Form
         }
     }
 
+    private void ShowHistoryDialog()
+    {
+        using var dlg = new HistoryDialog(_isEnglish);
+        dlg.ShowDialog(this);
+    }
+
     private void ExportAiLog()
     {
         if (_latestSnapshot == null) return;
@@ -1183,6 +1259,7 @@ public sealed class MainForm : Form
             ? (_isEnglish ? $"Stop ({_deepScanSecondsLeft}s)" : $"Dừng ({_deepScanSecondsLeft}s)")
             : (_isEnglish ? "Deep Scan 60s" : "Quét kỹ 60s");
         _btnExportAi.Text = _isEnglish ? "Export AI Log" : "Xuất log AI";
+        _btnHistory.Text = _isEnglish ? "History" : "Lịch sử";
 
         _btnFilterAll.Text = _isEnglish ? "All" : "Tất cả";
         _btnFilterUser.Text = _isEnglish ? "User Apps" : "App thường";
