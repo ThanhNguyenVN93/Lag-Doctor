@@ -101,6 +101,7 @@ public sealed class MainForm : Form
         BackColor = DarkTheme.BgMain;
         ForeColor = DarkTheme.TextPrimary;
         Font = new Font("Segoe UI", 9.5f);
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
 
         HandleCreated += (_, _) => NativeInterop.EnableDarkTitleBar(Handle);
 
