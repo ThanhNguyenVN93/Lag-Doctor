@@ -43,6 +43,8 @@ public sealed class MainForm : Form
     private RoundedButton _btnLangVie = null!;
     private RoundedButton _btnLangEng = null!;
     private RoundedButton _btnOpenSysMonitor = null!;
+    private RoundedButton _btnAdmin = null!;
+    private readonly bool _isAdmin = AdminHelper.IsRunningAsAdmin();
 
     // Page containers
     private Panel _pageLag = null!;
@@ -296,6 +298,27 @@ public sealed class MainForm : Form
         };
         _btnOpenSysMonitor.Click += (_, _) => AppLinker.LaunchOrLocateSystemMonitor(this, _isEnglish);
         _headerPanel.Controls.Add(_btnOpenSysMonitor);
+
+        _btnAdmin = new RoundedButton
+        {
+            Size = new Size(130, 30),
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            Location = new Point(_headerPanel.Width - 420, 17),
+            BackColor = _isAdmin ? DarkTheme.AccentGreen : DarkTheme.CardBgAlt,
+            ForeColor = _isAdmin ? Color.FromArgb(15, 20, 28) : DarkTheme.TextSecondary,
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+        };
+        // Already elevated: this is just a status pill, nothing to click. Otherwise, it offers a
+        // manual retry (e.g. the user declined UAC at startup but wants full visibility now).
+        if (!_isAdmin)
+        {
+            _btnAdmin.Click += (_, _) =>
+            {
+                if (AdminHelper.TryRelaunchElevated(Environment.GetCommandLineArgs().Skip(1)))
+                    Application.Exit();
+            };
+        }
+        _headerPanel.Controls.Add(_btnAdmin);
 
         _btnLangVie = new RoundedButton
         {
@@ -1321,6 +1344,10 @@ public sealed class MainForm : Form
         _btnLangEng.ForeColor = _isEnglish ? Color.FromArgb(15, 20, 28) : DarkTheme.TextSecondary;
         _btnLangVie.Invalidate();
         _btnLangEng.Invalidate();
+
+        _btnAdmin.Text = _isAdmin
+            ? (_isEnglish ? "Admin ✓" : "Admin ✓")
+            : (_isEnglish ? "Run as Admin" : "Chạy quyền Admin");
 
         _btnQuickScan.Text = _isEnglish ? "Quick Scan" : "Quét nhanh";
         _btnDeepScan.Text = _isDeepScanning

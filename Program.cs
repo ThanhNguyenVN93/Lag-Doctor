@@ -1,3 +1,5 @@
+using frm_lag_doctor.Core;
+
 namespace frm_lag_doctor;
 
 internal static class Program
@@ -18,6 +20,18 @@ internal static class Program
                     "LagDoctor", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             return;
+        }
+
+        // Try to start elevated so diagnostics/fixes can see every process on the machine, not just
+        // this user's own. A silent --tray launch at logon skips this: an unattended UAC prompt would
+        // just block the background start. If the user declines UAC, fall back to running unprivileged
+        // (the single-instance lock is released first so the new elevated copy, if any, isn't blocked
+        // by this one still holding it).
+        if (!startHidden && !AdminHelper.IsRunningAsAdmin())
+        {
+            singleInstanceMutex.ReleaseMutex();
+            if (AdminHelper.TryRelaunchElevated(args)) return;
+            singleInstanceMutex.WaitOne();
         }
 
         ApplicationConfiguration.Initialize();
