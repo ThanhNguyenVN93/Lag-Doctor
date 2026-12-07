@@ -17,12 +17,24 @@ public static class AppLinker
 
     private const string SystemMonitorKey = "SystemMonitorPath";
 
-    private static readonly string[] CommonCandidates =
+    private static readonly string[] ExeNames =
     {
-        @"C:\Program Files\System Monitor\System Monitor.exe",
-        @"C:\Program Files (x86)\System Monitor\System Monitor.exe",
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Desktop", "System Monitor.exe"),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "System Monitor.exe"),
+        "System Monitor.exe",
+        "SystemMonitor.exe",
+        "System.Monitor.exe",
+    };
+
+    private static readonly string[] CandidateDirs =
+    {
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LagDoctor", "SystemMonitor"),
+        AppContext.BaseDirectory,
+        Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Desktop"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"),
+        @"C:\Program Files\System Monitor",
+        @"C:\Program Files (x86)\System Monitor",
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SystemMonitor"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "System Monitor"),
     };
 
     private const string SystemMonitorDownloadUrl =
@@ -38,22 +50,37 @@ public static class AppLinker
         if (!string.IsNullOrEmpty(saved) && File.Exists(saved))
             return saved;
 
-        // If System Monitor is already running on this machine, its own process is the most
-        // reliable signal — skips a pointless re-download on a machine that already has it,
-        // installed somewhere none of the fixed candidate paths below would guess.
-        string? running = FindRunningExePath("System Monitor") ?? FindRunningExePath("SystemMonitor");
+        // 1. Already running process (uses QueryFullProcessImageName so it works even when
+        //    LagDoctor is unprivileged and System Monitor is elevated).
+        string? running = FindRunningExePath("System Monitor")
+            ?? FindRunningExePath("SystemMonitor")
+            ?? FindRunningExePath("System.Monitor");
         if (running != null)
         {
             WriteSetting(SystemMonitorKey, running);
             return running;
         }
 
-        foreach (var candidate in CommonCandidates)
+        // 2. Auto-start registration left by a previous System Monitor run.
+        string? registered = FindAutoStartExePath();
+        if (registered != null)
         {
-            if (File.Exists(candidate))
+            WriteSetting(SystemMonitorKey, registered);
+            return registered;
+        }
+
+        // 3. Common install, download, and user folders across all exe name variants.
+        foreach (var dir in CandidateDirs)
+        {
+            if (string.IsNullOrEmpty(dir)) continue;
+            foreach (var name in ExeNames)
             {
-                WriteSetting(SystemMonitorKey, candidate);
-                return candidate;
+                string candidate = Path.Combine(dir, name);
+                if (File.Exists(candidate))
+                {
+                    WriteSetting(SystemMonitorKey, candidate);
+                    return candidate;
+                }
             }
         }
 
@@ -68,10 +95,10 @@ public static class AppLinker
             {
                 try
                 {
-                    string? path = proc.MainModule?.FileName;
+                    string? path = NativeInterop.GetProcessImagePath(proc.Id) ?? proc.MainModule?.FileName;
                     if (!string.IsNullOrEmpty(path) && File.Exists(path)) return path;
                 }
-                catch { } // e.g. Access Denied reading another user's process module
+                catch { } // e.g. Access Denied reading another user's process
                 finally { proc.Dispose(); }
             }
         }
@@ -79,9 +106,66 @@ public static class AppLinker
         return null;
     }
 
+    private static string? FindAutoStartExePath()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run");
+            if (key?.GetValue("FrmSysMonitor") is string raw)
+            {
+                string path = raw.Trim().Trim('"');
+                if (File.Exists(path)) return path;
+            }
+        }
+        catch { }
+
+        try
+        {
+            var svcType = Type.GetTypeFromProgID("Schedule.Service");
+            if (svcType != null)
+            {
+                dynamic? svc = Activator.CreateInstance(svcType);
+                if (svc != null)
+                {
+                    svc.Connect();
+                    dynamic folder = svc.GetFolder(@"\");
+                    dynamic task = folder.GetTask("FrmSysMonitor");
+                    foreach (dynamic action in task.Definition.Actions)
+                    {
+                        if (action.Type == 0) // TASK_ACTION_EXEC
+                        {
+                            string path = ((string?)action.Path ?? "").Trim().Trim('"');
+                            if (File.Exists(path)) return path;
+                        }
+                    }
+                }
+            }
+        }
+        catch { }
+
+        return null;
+    }
+
+    private static bool TrySignalRunningHud()
+    {
+        try
+        {
+            using var showSignal = EventWaitHandle.OpenExisting(@"Local\frm_sys_monitor.show");
+            showSignal.Set();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>Launches System Monitor if known/found; otherwise fetches it silently from its GitHub Release, remembering the path.</summary>
     public static async void LaunchOrLocateSystemMonitor(IWin32Window owner, bool isEnglish)
     {
+        if (TrySignalRunningHud())
+            return;
+
         string? exePath = FindSystemMonitorExe();
         exePath ??= await DownloadSystemMonitorAsync(owner, isEnglish);
         if (exePath == null) return;
