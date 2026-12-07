@@ -21,7 +21,7 @@ public sealed class HistoryDialog : Form
         _isEnglish = isEnglish;
 
         Text = isEnglish ? "LagDoctor - Lag Score History" : "LagDoctor - Lịch sử Lag Score";
-        Size = new Size(720, 580);
+        ClientSize = new Size(720, 580);
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -43,7 +43,12 @@ public sealed class HistoryDialog : Form
             Text = _isEnglish ? "Lag Score trend across sessions" : "Xu hướng Lag Score qua các phiên chạy",
             Font = new Font("Segoe UI Semibold", 11f, FontStyle.Bold),
             Location = new Point(20, 16),
-            Size = new Size(460, 24)
+            // Previously 460 wide, which reached x=480 — overlapping the "24h" button starting at
+            // x=400 (not double-buffered like RoundedButton, so the overlap painted as GDI
+            // corruption: the button looked blank). Narrowed with a safety margin before the buttons,
+            // plus ellipsis so a longer translation clips instead of growing back into them.
+            Size = new Size(370, 24),
+            AutoEllipsis = true
         };
         Controls.Add(lblTitle);
 
