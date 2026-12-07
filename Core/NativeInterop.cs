@@ -95,6 +95,18 @@ internal static class NativeInterop
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool CloseHandle(IntPtr hObject);
 
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    public static void EnableDarkTitleBar(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        int useDark = 1;
+        // 20 = DWMWA_USE_IMMERSIVE_DARK_MODE (Win11 / Win10 20H1+), 19 = fallback (Win10 1903/1909)
+        if (DwmSetWindowAttribute(hwnd, 20, ref useDark, sizeof(int)) != 0)
+            DwmSetWindowAttribute(hwnd, 19, ref useDark, sizeof(int));
+    }
+
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     public const uint PROCESS_SET_QUOTA = 0x0100;
     public const uint PROCESS_VM_READ = 0x0010;
