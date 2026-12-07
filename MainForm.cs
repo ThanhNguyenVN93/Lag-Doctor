@@ -42,6 +42,7 @@ public sealed class MainForm : Form
     private RoundedButton _btnTabStartup = null!;
     private RoundedButton _btnLangVie = null!;
     private RoundedButton _btnLangEng = null!;
+    private RoundedButton _btnOpenSysMonitor = null!;
 
     // Page containers
     private Panel _pageLag = null!;
@@ -283,6 +284,18 @@ public sealed class MainForm : Form
         };
         _btnTabStartup.Click += (_, _) => SwitchTab(1);
         _headerPanel.Controls.Add(_btnTabStartup);
+
+        _btnOpenSysMonitor = new RoundedButton
+        {
+            Size = new Size(150, 30),
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            Location = new Point(_headerPanel.Width - 282, 17),
+            BackColor = DarkTheme.CardBgAlt,
+            ForeColor = DarkTheme.TextSecondary,
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+        };
+        _btnOpenSysMonitor.Click += (_, _) => AppLinker.LaunchOrLocateSystemMonitor(this, _isEnglish);
+        _headerPanel.Controls.Add(_btnOpenSysMonitor);
 
         _btnLangVie = new RoundedButton
         {
@@ -1315,6 +1328,7 @@ public sealed class MainForm : Form
             : (_isEnglish ? "Deep Scan 60s" : "Quét kỹ 60s");
         _btnExportAi.Text = _isEnglish ? "Export AI Log" : "Xuất log AI";
         _btnHistory.Text = _isEnglish ? "History" : "Lịch sử";
+        _btnOpenSysMonitor.Text = _isEnglish ? "Open System Monitor" : "Mở System Monitor";
 
         _btnFilterAll.Text = _isEnglish ? "All" : "Tất cả";
         _btnFilterUser.Text = _isEnglish ? "User Apps" : "App thường";
