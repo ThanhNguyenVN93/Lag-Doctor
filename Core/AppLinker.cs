@@ -21,6 +21,8 @@ public static class AppLinker
     {
         @"C:\Program Files\System Monitor\System Monitor.exe",
         @"C:\Program Files (x86)\System Monitor\System Monitor.exe",
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Desktop", "System Monitor.exe"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "System Monitor.exe"),
     };
 
     private const string SystemMonitorDownloadUrl =
@@ -36,6 +38,16 @@ public static class AppLinker
         if (!string.IsNullOrEmpty(saved) && File.Exists(saved))
             return saved;
 
+        // If System Monitor is already running on this machine, its own process is the most
+        // reliable signal — skips a pointless re-download on a machine that already has it,
+        // installed somewhere none of the fixed candidate paths below would guess.
+        string? running = FindRunningExePath("System Monitor") ?? FindRunningExePath("SystemMonitor");
+        if (running != null)
+        {
+            WriteSetting(SystemMonitorKey, running);
+            return running;
+        }
+
         foreach (var candidate in CommonCandidates)
         {
             if (File.Exists(candidate))
@@ -45,6 +57,25 @@ public static class AppLinker
             }
         }
 
+        return null;
+    }
+
+    private static string? FindRunningExePath(string processName)
+    {
+        try
+        {
+            foreach (var proc in System.Diagnostics.Process.GetProcessesByName(processName))
+            {
+                try
+                {
+                    string? path = proc.MainModule?.FileName;
+                    if (!string.IsNullOrEmpty(path) && File.Exists(path)) return path;
+                }
+                catch { } // e.g. Access Denied reading another user's process module
+                finally { proc.Dispose(); }
+            }
+        }
+        catch { }
         return null;
     }
 
