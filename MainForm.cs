@@ -25,6 +25,7 @@ public sealed class MainForm : Form
     // Filter & selection state
     private string _categoryFilter = "All"; // All, User, System
     private bool _highLoadOnly;
+    private LagSeverity? _severityFilter; // null = all levels
     private string _selectedDimension = "RAM"; // RAM, Handles, CPU, Disk
     private string _searchQuery = string.Empty;
     private string? _selectedAppName;
@@ -67,6 +68,7 @@ public sealed class MainForm : Form
     private RoundedButton _btnFilterUser = null!;
     private RoundedButton _btnFilterSystem = null!;
     private RoundedButton _btnFilterHigh = null!;
+    private RoundedButton _btnFilterSeverity = null!;
     private TextBox _txtSearch = null!;
     private DataGridView _dgvProcesses = null!;
     private ToolStripMenuItem _ctxLowerCpu = null!;
@@ -422,6 +424,28 @@ public sealed class MainForm : Form
         };
         _btnFilterAll.Click += (_, _) => { _categoryFilter = "All"; UpdateFilterButtons(); RenderProcessGrid(); };
         filterBar.Controls.Add(_btnFilterAll);
+
+        _btnFilterSeverity = new RoundedButton
+        {
+            Size = new Size(108, 28),
+            Anchor = AnchorStyles.Top | AnchorStyles.Right,
+            Location = new Point(filterBar.Width - 687, 6),
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+        };
+        _btnFilterSeverity.Click += (_, _) =>
+        {
+            _severityFilter = _severityFilter switch
+            {
+                null => LagSeverity.Light,
+                LagSeverity.Light => LagSeverity.Normal,
+                LagSeverity.Normal => LagSeverity.Lagging,
+                LagSeverity.Lagging => LagSeverity.Severe,
+                _ => null
+            };
+            UpdateFilterButtons();
+            RenderProcessGrid();
+        };
+        filterBar.Controls.Add(_btnFilterSeverity);
 
         // Quick Action Bar at bottom of Process Panel
         var actionBar = new Panel { Dock = DockStyle.Bottom, Height = 42, BackColor = DarkTheme.CardBgAlt, Padding = new Padding(10, 6, 10, 6) };
@@ -910,6 +934,9 @@ public sealed class MainForm : Form
         if (_highLoadOnly)
             query = query.Where(g => g.LagScore >= 30 || g.CpuPercent >= 5 || g.RamBytes >= 300L * 1024 * 1024);
 
+        if (_severityFilter.HasValue)
+            query = query.Where(g => g.Severity == _severityFilter.Value);
+
         if (!string.IsNullOrEmpty(_searchQuery))
             query = query.Where(g => g.AppName.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase));
 
@@ -1161,6 +1188,14 @@ public sealed class MainForm : Form
         _btnFilterUser.Text = _isEnglish ? "User Apps" : "App thường";
         _btnFilterSystem.Text = "System";
         _btnFilterHigh.Text = _isEnglish ? "High Load" : "Chiếm tải cao";
+        _btnFilterSeverity.Text = _severityFilter switch
+        {
+            LagSeverity.Light => _isEnglish ? "Light only" : "Chỉ Nhẹ",
+            LagSeverity.Normal => _isEnglish ? "Normal only" : "Chỉ Bình thường",
+            LagSeverity.Lagging => _isEnglish ? "Lagging only" : "Chỉ Gây lag",
+            LagSeverity.Severe => _isEnglish ? "Severe only" : "Chỉ Lag nặng",
+            _ => _isEnglish ? "All levels" : "Tất cả mức"
+        };
         _txtSearch.PlaceholderText = _isEnglish ? "Search app..." : "Tìm app...";
 
         _btnRowTrim.Text = _isEnglish ? "Trim RAM" : "Giải phóng RAM";
@@ -1202,17 +1237,29 @@ public sealed class MainForm : Form
         _btnFilterUser.IsActive = _categoryFilter == "User";
         _btnFilterSystem.IsActive = _categoryFilter == "System";
         _btnFilterHigh.IsActive = _highLoadOnly;
+        _btnFilterSeverity.IsActive = _severityFilter.HasValue;
 
         _btnFilterAll.BackColor = _btnFilterAll.IsActive ? DarkTheme.AccentBlue : DarkTheme.CardBgAlt;
         _btnFilterUser.BackColor = _btnFilterUser.IsActive ? DarkTheme.AccentBlue : DarkTheme.CardBgAlt;
         _btnFilterSystem.BackColor = _btnFilterSystem.IsActive ? DarkTheme.AccentBlue : DarkTheme.CardBgAlt;
         _btnFilterHigh.BackColor = _btnFilterHigh.IsActive ? DarkTheme.WarnAmber : DarkTheme.CardBgAlt;
         _btnFilterHigh.ForeColor = _btnFilterHigh.IsActive ? Color.FromArgb(15, 20, 28) : DarkTheme.TextPrimary;
+        _btnFilterSeverity.BackColor = _btnFilterSeverity.IsActive ? DarkTheme.AccentBlue : DarkTheme.CardBgAlt;
+
+        _btnFilterSeverity.Text = _severityFilter switch
+        {
+            LagSeverity.Light => _isEnglish ? "Light only" : "Chỉ Nhẹ",
+            LagSeverity.Normal => _isEnglish ? "Normal only" : "Chỉ Bình thường",
+            LagSeverity.Lagging => _isEnglish ? "Lagging only" : "Chỉ Gây lag",
+            LagSeverity.Severe => _isEnglish ? "Severe only" : "Chỉ Lag nặng",
+            _ => _isEnglish ? "All levels" : "Tất cả mức"
+        };
 
         _btnFilterAll.Invalidate();
         _btnFilterUser.Invalidate();
         _btnFilterSystem.Invalidate();
         _btnFilterHigh.Invalidate();
+        _btnFilterSeverity.Invalidate();
     }
 
     private void UpdateStartupFilterButtons()
