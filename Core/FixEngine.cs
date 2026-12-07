@@ -91,6 +91,29 @@ public static class FixEngine
             });
         }
 
+        // 4. Power Plan throttling CPU -> Switch to High performance
+        if (snap.ActivePowerSchemeGuid.HasValue
+            && snap.ActivePowerSchemeGuid.Value != NativeInterop.PowerPlanHighPerformance
+            && snap.CpuMaxMhz > 0 && snap.CpuMhzLimit < snap.CpuMaxMhz)
+        {
+            int throttlePercent = (int)(100 - (snap.CpuMhzLimit * 100.0 / snap.CpuMaxMhz));
+            if (throttlePercent >= 5)
+            {
+                list.Add(new FixRecommendation
+                {
+                    ActionType = FixActionType.SwitchHighPerformancePower,
+                    Title = isEnglish
+                        ? $"Switch to High performance power plan (CPU capped {throttlePercent}%)"
+                        : $"Đổi sang Power Plan Hiệu suất cao (CPU đang bị giới hạn {throttlePercent}%)",
+                    Description = isEnglish
+                        ? $"Current plan limits CPU to {snap.CpuMhzLimit}MHz of {snap.CpuMaxMhz}MHz max, causing avoidable stutter."
+                        : $"Plan hiện tại giới hạn CPU ở {snap.CpuMhzLimit}MHz trên tối đa {snap.CpuMaxMhz}MHz, gây giật không cần thiết.",
+                    SeverityScore = Math.Min(100, throttlePercent * 2),
+                    Selected = throttlePercent >= 15
+                });
+            }
+        }
+
         return list;
     }
 
@@ -183,6 +206,15 @@ public static class FixEngine
                     results.Add(isEnglish
                         ? $"[OK] Closed {act.TargetApp} ({killed} processes)."
                         : $"[OK] Đã đóng {act.TargetApp} ({killed} process).");
+                    break;
+                }
+
+                case FixActionType.SwitchHighPerformancePower:
+                {
+                    bool ok = NativeInterop.SetActivePowerScheme(NativeInterop.PowerPlanHighPerformance);
+                    results.Add(ok
+                        ? (isEnglish ? "[OK] Switched to High performance power plan." : "[OK] Đã đổi sang Power Plan Hiệu suất cao.")
+                        : "[ERR] Power Plan: could not switch scheme.");
                     break;
                 }
             }

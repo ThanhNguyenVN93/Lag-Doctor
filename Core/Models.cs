@@ -58,6 +58,11 @@ public class SystemSnapshot
     public long VramUsedBytes { get; set; }
     public long VramTotalBytes { get; set; }
 
+    // Power Plan / CPU throttle
+    public Guid? ActivePowerSchemeGuid { get; set; }
+    public uint CpuMaxMhz { get; set; }
+    public uint CpuMhzLimit { get; set; }
+
     // Scores (0-100)
     public int RamScore { get; set; }
     public int HandlesScore { get; set; }
@@ -91,7 +96,8 @@ public enum FixActionType
     TrimWorkingSets,
     RestartExplorer,
     LowerHighCpuPriority,
-    KillHeavyApp
+    KillHeavyApp,
+    SwitchHighPerformancePower
 }
 
 public class FixRecommendation

@@ -213,6 +213,19 @@ public sealed class TelemetryEngine : IDisposable
         }
         catch { }
 
+        // 2b. Power Plan & CPU frequency limit (throttle evidence)
+        try
+        {
+            snap.ActivePowerSchemeGuid = NativeInterop.GetActivePowerScheme();
+            var mhz = NativeInterop.GetProcessorMhzLimit(snap.CpuCoreCount);
+            if (mhz is { } m)
+            {
+                snap.CpuMaxMhz = m.maxMhz;
+                snap.CpuMhzLimit = m.mhzLimit;
+            }
+        }
+        catch { }
+
         // 3. Disk Latency & GPU VRAM
         try
         {

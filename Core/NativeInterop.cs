@@ -110,4 +110,83 @@ internal static class NativeInterop
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     public const uint PROCESS_SET_QUOTA = 0x0100;
     public const uint PROCESS_VM_READ = 0x0010;
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerGetActiveScheme(IntPtr UserRootPowerKey, out IntPtr ActivePolicyGuid);
+
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerSetActiveScheme(IntPtr UserRootPowerKey, ref Guid SchemeGuid);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr LocalFree(IntPtr hMem);
+
+    public static readonly Guid PowerPlanHighPerformance = new("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
+    public static readonly Guid PowerPlanBalanced = new("381b4222-f694-41f0-9685-ff5bb260df2e");
+    public static readonly Guid PowerPlanPowerSaver = new("a1841308-3541-4fab-bc81-f71556f20b4a");
+
+    public static Guid? GetActivePowerScheme()
+    {
+        if (PowerGetActiveScheme(IntPtr.Zero, out IntPtr pGuid) != 0 || pGuid == IntPtr.Zero)
+            return null;
+        try
+        {
+            return Marshal.PtrToStructure<Guid>(pGuid);
+        }
+        finally
+        {
+            LocalFree(pGuid);
+        }
+    }
+
+    public static bool SetActivePowerScheme(Guid schemeGuid)
+    {
+        return PowerSetActiveScheme(IntPtr.Zero, ref schemeGuid) == 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROCESSOR_POWER_INFORMATION
+    {
+        public uint Number;
+        public uint MaxMhz;
+        public uint CurrentMhz;
+        public uint MhzLimit;
+        public uint MaxIdleState;
+        public uint CurrentIdleState;
+    }
+
+    [DllImport("powrprof.dll")]
+    private static extern uint CallNtPowerInformation(int informationLevel, IntPtr lpInputBuffer, uint nInputBufferSize, IntPtr lpOutputBuffer, uint nOutputBufferSize);
+
+    private const int ProcessorInformation = 11;
+
+    /// <summary>Returns (MaxMhz, MhzLimit) averaged across cores — MhzLimit below MaxMhz means the active power plan is actively capping CPU frequency.</summary>
+    public static (uint maxMhz, uint mhzLimit)? GetProcessorMhzLimit(int coreCount)
+    {
+        if (coreCount <= 0) return null;
+        int entrySize = Marshal.SizeOf<PROCESSOR_POWER_INFORMATION>();
+        int totalSize = entrySize * coreCount;
+        IntPtr buffer = Marshal.AllocHGlobal(totalSize);
+        try
+        {
+            uint status = CallNtPowerInformation(ProcessorInformation, IntPtr.Zero, 0, buffer, (uint)totalSize);
+            if (status != 0) return null;
+
+            long maxSum = 0, limitSum = 0;
+            for (int i = 0; i < coreCount; i++)
+            {
+                var info = Marshal.PtrToStructure<PROCESSOR_POWER_INFORMATION>(buffer + i * entrySize);
+                maxSum += info.MaxMhz;
+                limitSum += info.MhzLimit;
+            }
+            return ((uint)(maxSum / coreCount), (uint)(limitSum / coreCount));
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
 }
