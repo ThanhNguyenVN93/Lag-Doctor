@@ -1,0 +1,193 @@
+using System.Diagnostics;
+
+namespace frm_lag_doctor.Core;
+
+public static class FixEngine
+{
+    public static List<FixRecommendation> AnalyzeRecommendations(SystemSnapshot snap, bool isEnglish)
+    {
+        var list = new List<FixRecommendation>();
+
+        // 1. RAM & Pagefile pressure -> Trim working sets
+        if (snap.RamScore >= 55 || snap.RamFreePercent < 35)
+        {
+            var heavyMemApps = snap.ProcessGroups
+                .Where(g => g.Category == AppCategory.UserApp && g.RamBytes > 150L * 1024 * 1024)
+                .Take(8)
+                .ToList();
+
+            if (heavyMemApps.Count > 0)
+            {
+                list.Add(new FixRecommendation
+                {
+                    ActionType = FixActionType.TrimWorkingSets,
+                    Title = isEnglish
+                        ? "Trim unused RAM working sets of heavy apps"
+                        : "Giải phóng RAM đệm (Working Set) các app đang ngốn RAM",
+                    Description = isEnglish
+                        ? $"Frees standby memory from {heavyMemApps.Count} heavy apps without closing them."
+                        : $"Thu hồi RAM chưa dùng của {heavyMemApps.Count} app nặng mà không làm tắt app.",
+                    TargetPids = heavyMemApps.SelectMany(a => a.Pids).ToList(),
+                    SeverityScore = snap.RamScore,
+                    Selected = true
+                });
+            }
+        }
+
+        // 2. Explorer handle bloat -> Restart Explorer
+        if (snap.ExplorerHandles >= 3500 || snap.HandlesScore >= 60)
+        {
+            list.Add(new FixRecommendation
+            {
+                ActionType = FixActionType.RestartExplorer,
+                Title = isEnglish
+                    ? $"Restart Windows Explorer ({snap.ExplorerHandles:N0} handles)"
+                    : $"Khởi động lại Windows Explorer ({snap.ExplorerHandles:N0} handles)",
+                Description = isEnglish
+                    ? "Clears leaked shell handles causing right-click freeze and slow folder opening."
+                    : "Xả handle bị rò rỉ gây đơ chuột phải và mở thư mục chậm.",
+                TargetApp = "explorer",
+                SeverityScore = snap.HandlesScore,
+                Selected = snap.ExplorerHandles >= 4000
+            });
+        }
+
+        // 3. High CPU / High Lag user apps -> Lower priority (safe) or Kill (unchecked)
+        var cpuHogs = snap.ProcessGroups
+            .Where(g => g.Category == AppCategory.UserApp && (g.CpuPercent >= 20 || g.LagScore >= 75))
+            .Take(3)
+            .ToList();
+
+        foreach (var hog in cpuHogs)
+        {
+            list.Add(new FixRecommendation
+            {
+                ActionType = FixActionType.LowerHighCpuPriority,
+                Title = isEnglish
+                    ? $"Lower CPU priority of {hog.AppName} (Lag {hog.LagScore}/100)"
+                    : $"Hạ mức ưu tiên CPU của {hog.AppName} (Lag {hog.LagScore}/100)",
+                Description = isEnglish
+                    ? "Sets priority to BelowNormal so mouse, keyboard, and audio stay responsive."
+                    : "Đưa về BelowNormal để chuột, phím và âm thanh không bị giật.",
+                TargetApp = hog.AppName,
+                TargetPids = hog.Pids.ToList(),
+                SeverityScore = hog.LagScore,
+                Selected = hog.CpuPercent >= 25
+            });
+
+            list.Add(new FixRecommendation
+            {
+                ActionType = FixActionType.KillHeavyApp,
+                Title = isEnglish
+                    ? $"Force close {hog.AppName} ({hog.RamBytes / (1024 * 1024):N0} MB RAM)"
+                    : $"Đóng hẳn {hog.AppName} ({hog.RamBytes / (1024 * 1024):N0} MB RAM)",
+                Description = isEnglish
+                    ? "Immediately terminates all processes of this app (unsaved work may be lost)."
+                    : "Đóng toàn bộ process con của app này ngay lập tức (lưu ý dữ liệu chưa lưu).",
+                TargetApp = hog.AppName,
+                TargetPids = hog.Pids.ToList(),
+                SeverityScore = hog.LagScore,
+                Selected = false
+            });
+        }
+
+        return list;
+    }
+
+    public static List<string> ExecuteFixes(IEnumerable<FixRecommendation> actions, bool isEnglish)
+    {
+        var results = new List<string>();
+
+        foreach (var act in actions.Where(a => a.Selected))
+        {
+            switch (act.ActionType)
+            {
+                case FixActionType.TrimWorkingSets:
+                {
+                    int trimmed = 0;
+                    foreach (int pid in act.TargetPids)
+                    {
+                        IntPtr h = NativeInterop.OpenProcess(NativeInterop.PROCESS_SET_QUOTA | NativeInterop.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+                        if (h != IntPtr.Zero)
+                        {
+                            try
+                            {
+                                if (NativeInterop.EmptyWorkingSet(h)) trimmed++;
+                            }
+                            finally
+                            {
+                                NativeInterop.CloseHandle(h);
+                            }
+                        }
+                    }
+                    results.Add(isEnglish
+                        ? $"[OK] Trimmed working set on {trimmed} processes."
+                        : $"[OK] Đã giải phóng RAM đệm cho {trimmed} process.");
+                    break;
+                }
+
+                case FixActionType.RestartExplorer:
+                {
+                    try
+                    {
+                        foreach (var p in Process.GetProcessesByName("explorer"))
+                        {
+                            try { p.Kill(); } catch { }
+                            finally { p.Dispose(); }
+                        }
+                        Thread.Sleep(500);
+                        Process.Start("explorer.exe");
+                        results.Add(isEnglish
+                            ? "[OK] Restarted Windows Explorer."
+                            : "[OK] Đã khởi động lại Windows Explorer.");
+                    }
+                    catch (Exception ex)
+                    {
+                        results.Add($"[ERR] Explorer: {ex.Message}");
+                    }
+                    break;
+                }
+
+                case FixActionType.LowerHighCpuPriority:
+                {
+                    int changed = 0;
+                    foreach (int pid in act.TargetPids)
+                    {
+                        try
+                        {
+                            using var p = Process.GetProcessById(pid);
+                            p.PriorityClass = ProcessPriorityClass.BelowNormal;
+                            changed++;
+                        }
+                        catch { }
+                    }
+                    results.Add(isEnglish
+                        ? $"[OK] Lowered priority for {act.TargetApp} ({changed} processes)."
+                        : $"[OK] Đã hạ ưu tiên CPU cho {act.TargetApp} ({changed} process).");
+                    break;
+                }
+
+                case FixActionType.KillHeavyApp:
+                {
+                    int killed = 0;
+                    foreach (int pid in act.TargetPids)
+                    {
+                        try
+                        {
+                            using var p = Process.GetProcessById(pid);
+                            p.Kill();
+                            killed++;
+                        }
+                        catch { }
+                    }
+                    results.Add(isEnglish
+                        ? $"[OK] Closed {act.TargetApp} ({killed} processes)."
+                        : $"[OK] Đã đóng {act.TargetApp} ({killed} process).");
+                    break;
+                }
+            }
+        }
+
+        return results;
+    }
+}
