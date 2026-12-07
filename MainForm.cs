@@ -112,6 +112,10 @@ public sealed class MainForm : Form
 
         Shown += async (_, _) =>
         {
+            // The initial Dock=Top layout pass runs before _cardsContainer.Resize is wired up, so
+            // without this the 4 cards + equalizer stay stacked at their default (0,0)/200x100 bounds
+            // until the user manually resizes the window.
+            LayoutDashboardCards();
             await RefreshTelemetryAsync();
             RefreshStartupList();
             _liveTimer.Start();
