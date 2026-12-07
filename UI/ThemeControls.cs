@@ -160,6 +160,12 @@ public sealed class MetricCardPanel : Panel
 {
     private readonly List<int> _history = new(18);
     private bool _isHovered;
+    private bool _isInfoHovered;
+    private Point _mouseDownAt;
+
+    public event Action? InfoClicked;
+
+    private Rectangle InfoIconRect => new(14, Height - 62, 16, 16);
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string DimensionKey { get; set; } = "RAM";
@@ -204,8 +210,36 @@ public sealed class MetricCardPanel : Panel
     protected override void OnMouseLeave(EventArgs e)
     {
         _isHovered = false;
-        Invalidate();
+        if (_isInfoHovered) { _isInfoHovered = false; Invalidate(); }
         base.OnMouseLeave(e);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        bool overInfo = InfoIconRect.Contains(e.Location);
+        if (overInfo != _isInfoHovered)
+        {
+            _isInfoHovered = overInfo;
+            Cursor = overInfo ? Cursors.Hand : Cursors.Hand;
+            Invalidate();
+        }
+        base.OnMouseMove(e);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        _mouseDownAt = e.Location;
+        base.OnMouseDown(e);
+    }
+
+    protected override void OnClick(EventArgs e)
+    {
+        if (InfoIconRect.Contains(_mouseDownAt))
+        {
+            InfoClicked?.Invoke();
+            return;
+        }
+        base.OnClick(e);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -284,6 +318,16 @@ public sealed class MetricCardPanel : Panel
 
         // Description
         TextRenderer.DrawText(g, Description, descFont, new Rectangle(14, 38, Width - 118, 34), DarkTheme.TextSecondary, TextFormatFlags.WordBreak);
+
+        // Info icon ("why this score / how to fix")
+        var infoRect = InfoIconRect;
+        Color infoColor = _isInfoHovered ? DarkTheme.AccentCyan : DarkTheme.TextMuted;
+        using (var infoPen = new Pen(infoColor, 1.2f))
+        {
+            g.DrawEllipse(infoPen, infoRect);
+        }
+        using var infoFont = new Font("Segoe UI", 8f, FontStyle.Bold);
+        TextRenderer.DrawText(g, "i", infoFont, infoRect, infoColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
         // Progress bar
         int barY = Height - 42;

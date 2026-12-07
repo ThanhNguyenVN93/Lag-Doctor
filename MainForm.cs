@@ -65,6 +65,7 @@ public sealed class MainForm : Form
     private MetricCardPanel _cardCpu = null!;
     private MetricCardPanel _cardDiskGpu = null!;
     private LagScoreEqualizerPanel _equalizer = null!;
+    private MetricInfoPopup _metricInfo = null!;
 
     // Process table & filters
     private Label _lblTableTitle = null!;
@@ -87,7 +88,7 @@ public sealed class MainForm : Form
     private RoundedButton _btnRowKill = null!;
 
     // Startup page
-    private Label _lblStartupSummary = null!;
+    private MetricCardPanel _cardStartupScore = null!;
     private RoundedButton _btnStartupAll = null!;
     private RoundedButton _btnStartupEnabled = null!;
     private RoundedButton _btnStartupHeavy = null!;
@@ -365,6 +366,12 @@ public sealed class MainForm : Form
         Controls.Add(_toast);
         _toast.BringToFront();
 
+        // Metric "why this score" info popup overlay
+        _metricInfo = new MetricInfoPopup();
+        _metricInfo.CloseRequested += () => _metricInfo.Visible = false;
+        Controls.Add(_metricInfo);
+        _metricInfo.BringToFront();
+
         BuildLagPage();
         BuildStartupPage();
     }
@@ -466,6 +473,11 @@ public sealed class MainForm : Form
         _cardCpu.Click += (_, _) => SelectDimension("CPU");
         _cardDiskGpu.Click += (_, _) => SelectDimension("Disk");
         _equalizer.DimensionClicked += SelectDimension;
+
+        _cardRam.InfoClicked += () => ShowMetricInfo(_cardRam, "RAM");
+        _cardHandles.InfoClicked += () => ShowMetricInfo(_cardHandles, "Handles");
+        _cardCpu.InfoClicked += () => ShowMetricInfo(_cardCpu, "CPU");
+        _cardDiskGpu.InfoClicked += () => ShowMetricInfo(_cardDiskGpu, "Disk");
         _equalizer.FixNowButton.Click += async (_, _) => await OpenFixDialogAsync();
 
         _cardsContainer.Controls.AddRange(new Control[] { _cardRam, _cardHandles, _cardCpu, _cardDiskGpu, _equalizer });
@@ -663,12 +675,22 @@ public sealed class MainForm : Form
 
     private void BuildStartupPage()
     {
-        var topBar = new Panel { Dock = DockStyle.Top, Height = 80, BackColor = DarkTheme.BgMain };
+        var topBar = new Panel { Dock = DockStyle.Top, Height = 186, BackColor = DarkTheme.BgMain };
         _pageStartup.Controls.Add(topBar);
+
+        _cardStartupScore = new MetricCardPanel
+        {
+            DimensionKey = "Startup",
+            Title = _isEnglish ? "Startup Log Score" : "Startup Log Score",
+            Location = new Point(2, 6),
+            Size = new Size(400, 120)
+        };
+        _cardStartupScore.InfoClicked += () => ShowMetricInfo(_cardStartupScore, "Startup");
+        topBar.Controls.Add(_cardStartupScore);
 
         _btnAutoStartLagDoctor = new RoundedButton
         {
-            Location = new Point(2, 44),
+            Location = new Point(2, 144),
             Size = new Size(280, 28),
             Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
         };
@@ -691,20 +713,11 @@ public sealed class MainForm : Form
         };
         topBar.Controls.Add(_btnAutoStartLagDoctor);
 
-        _lblStartupSummary = new Label
-        {
-            Location = new Point(2, 13),
-            Size = new Size(560, 24),
-            Font = new Font("Segoe UI Semibold", 10.5f, FontStyle.Bold),
-            ForeColor = DarkTheme.TextPrimary
-        };
-        topBar.Controls.Add(_lblStartupSummary);
-
         _btnRescanStartup = new RoundedButton
         {
             Size = new Size(138, 34),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(topBar.Width - 138, 7),
+            Location = new Point(topBar.Width - 138, 138),
             BackColor = DarkTheme.AccentBlue,
             BorderColor = DarkTheme.AccentBlue,
             Font = new Font("Segoe UI Semibold", 9f, FontStyle.Bold)
@@ -717,7 +730,7 @@ public sealed class MainForm : Form
             Width = 170,
             Height = 26,
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(topBar.Width - 320, 11),
+            Location = new Point(topBar.Width - 320, 142),
             BackColor = DarkTheme.CardBg,
             ForeColor = DarkTheme.TextPrimary,
             BorderStyle = BorderStyle.FixedSingle
@@ -729,7 +742,7 @@ public sealed class MainForm : Form
         {
             Size = new Size(92, 28),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(topBar.Width - 420, 10),
+            Location = new Point(topBar.Width - 420, 141),
             Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
         };
         _btnStartupHeavy.Click += (_, _) => { _startupFilter = "Heavy"; UpdateStartupFilterButtons(); RenderStartupGrid(); };
@@ -739,7 +752,7 @@ public sealed class MainForm : Form
         {
             Size = new Size(88, 28),
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(topBar.Width - 514, 10),
+            Location = new Point(topBar.Width - 514, 141),
             Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
         };
         _btnStartupEnabled.Click += (_, _) => { _startupFilter = "Enabled"; UpdateStartupFilterButtons(); RenderStartupGrid(); };
@@ -875,6 +888,7 @@ public sealed class MainForm : Form
         _activeTab = tabIndex;
         _pageLag.Visible = tabIndex == 0;
         _pageStartup.Visible = tabIndex == 1;
+        _metricInfo.Visible = false;
 
         _btnTabLag.IsActive = tabIndex == 0;
         _btnTabLag.BackColor = tabIndex == 0 ? Color.FromArgb(24, 48, 82) : DarkTheme.CardBg;
@@ -900,6 +914,124 @@ public sealed class MainForm : Form
         _cardDiskGpu.Invalidate();
         UpdateTableTitle();
         RenderProcessGrid();
+    }
+
+    private void ShowMetricInfo(MetricCardPanel card, string dim)
+    {
+        var (title, sections) = BuildMetricInfoContent(dim);
+        _metricInfo.SetContent(title, _isEnglish ? "Close" : "Đóng", sections);
+
+        var screenPt = card.PointToScreen(new Point(0, card.Height));
+        var formPt = PointToClient(screenPt);
+        int x = Math.Min(formPt.X, ClientSize.Width - _metricInfo.Width - 12);
+        int y = Math.Min(formPt.Y + 4, ClientSize.Height - _metricInfo.Height - 12);
+        _metricInfo.Location = new Point(Math.Max(12, x), Math.Max(12, y));
+        _metricInfo.Visible = true;
+        _metricInfo.BringToFront();
+    }
+
+    private (string Title, MetricInfoSection[] Sections) BuildMetricInfoContent(string dim)
+    {
+        if (_isEnglish)
+        {
+            return dim switch
+            {
+                "RAM" => ("RAM & Pagefile", new[]
+                {
+                    new MetricInfoSection("What this checks",
+                        "Tracks the % of physical RAM in use and how much of the Pagefile (virtual memory) commit limit Windows has allocated."),
+                    new MetricInfoSection("Normal vs overloaded",
+                        "Normal: RAM usage under ~70%, Pagefile under ~70% of its commit limit. Overloaded: RAM near full (>90%) or Pagefile near its commit limit — switching apps or opening new ones stalls while Windows swaps to disk."),
+                    new MetricInfoSection("How it's actually measured",
+                        "Score = 60% from RAM used % + 40% from the Pagefile/commit-limit ratio, read directly from Windows' GlobalMemoryStatusEx on every scan."),
+                }),
+                "Handles" => ("Handles & File Explorer", new[]
+                {
+                    new MetricInfoSection("What this checks",
+                        "Every file, folder, network connection, or window an app opens costs Windows one Handle. This tracks total handles machine-wide, plus explorer.exe's own count, to catch handle leaks that freeze the Taskbar/File Explorer."),
+                    new MetricInfoSection("Normal vs overloaded",
+                        "Normal: under ~60,000 handles machine-wide, explorer.exe under ~1,000. Overloaded: over ~360,000 total or explorer.exe over ~7,000 — usually a handle leak, which stalls right-click menus and the Taskbar."),
+                    new MetricInfoSection("How it's actually measured",
+                        "Score = 55% from explorer.exe's handle count (0 at 1,000, maxed at 7,000) + 45% from the machine-wide total (0 at 60,000, maxed at 360,000)."),
+                }),
+                "CPU" => ("CPU", new[]
+                {
+                    new MetricInfoSection("What this checks",
+                        "Reads total CPU % across all cores and the % of the single busiest core — catching a single-core bottleneck that total CPU % alone would hide."),
+                    new MetricInfoSection("Normal vs overloaded",
+                        "Normal: total CPU under ~40%, busiest core under ~60%. Overloaded: the busiest core sits near 100% even while total CPU looks low — a sign one single-threaded app is maxing out one core, which still causes stutter."),
+                    new MetricInfoSection("How it's actually measured",
+                        "Score = 45% from total CPU % + 55% from the busiest single core's %, read from PerformanceCounters on every scan."),
+                }),
+                "Startup" => ("Startup Log Score", new[]
+                {
+                    new MetricInfoSection("What this checks",
+                        "Reads every app registered to auto-start (HKCU/HKLM Run keys + Startup folder) and cross-references it with what's actually running right now, including its live RAM usage."),
+                    new MetricInfoSection("Normal vs overloaded",
+                        "Normal: few enabled startup apps, none individually heavy. Overloaded: several enabled apps score 40+ impact each, or enabled+running startup apps together hold a large share of total RAM — both slow down boot and keep eating RAM/CPU afterward."),
+                    new MetricInfoSection("How it's actually measured",
+                        "Score = the higher of (% of enabled startup apps that are \"heavy\", impact score ≥ 40) and (RAM used by enabled+running startup apps as a share of total RAM, scaled up ×4) — both read from live process data, not estimates."),
+                }),
+                _ => ("NVMe SSD & GPU", new[]
+                {
+                    new MetricInfoSection("What this checks",
+                        "Measures disk read/write latency and how much GPU memory (VRAM) is in use relative to total capacity."),
+                    new MetricInfoSection("Normal vs overloaded",
+                        "Normal: disk latency under ~6ms, VRAM under ~75% used. Overloaded: latency over ~25ms (disk I/O is bottlenecked) or VRAM pushing past ~75% toward exhaustion — moderate VRAM caching by browsers/apps is normal and not counted as a problem."),
+                    new MetricInfoSection("How it's actually measured",
+                        "Score = the higher of (disk latency × 4, capped at 25ms) and (VRAM pressure, only counted from 75% usage upward) — since using VRAM for caching is normal; real stutter only starts near exhaustion."),
+                }),
+            };
+        }
+
+        return dim switch
+        {
+            "RAM" => ("RAM & Pagefile", new[]
+            {
+                new MetricInfoSection("Đang kiểm tra những gì",
+                    "Theo dõi % RAM vật lý đang dùng và tỷ lệ Pagefile (bộ nhớ ảo) đã cấp phát so với giới hạn commit của Windows."),
+                new MetricInfoSection("Bao nhiêu là bình thường hay quá tải",
+                    "Bình thường: RAM dùng dưới ~70%, Pagefile dùng dưới ~70% giới hạn commit. Quá tải: RAM gần đầy (>90%) hoặc Pagefile sát giới hạn commit — máy bắt đầu giật khi Alt+Tab, mở app mới phải chờ swap ra ổ đĩa."),
+                new MetricInfoSection("Cách đo thực tế bên trong",
+                    "Điểm = 60% theo % RAM đã dùng + 40% theo tỷ lệ Pagefile/giới hạn commit, đọc trực tiếp từ GlobalMemoryStatusEx của Windows mỗi lần quét."),
+            }),
+            "Handles" => ("Handles kết nối tài nguyên & File Explorer", new[]
+            {
+                new MetricInfoSection("Đang kiểm tra những gì",
+                    "Mỗi khi app mở 1 file, thư mục, kết nối mạng, hoặc cửa sổ giao diện, Windows cấp 1 Handle để quản lý. Mục này đếm tổng Handles toàn máy, riêng explorer.exe để phát hiện rò rỉ handle làm đơ Taskbar/File Explorer."),
+                new MetricInfoSection("Bao nhiêu là bình thường hay quá tải",
+                    "Bình thường: Toàn máy dưới ~60.000 handles, explorer.exe dưới ~1.000. Quá tải: Toàn máy trên ~360.000 handles hoặc explorer.exe trên ~7.000 — thường do rò rỉ handle (Handle Leak), làm chuột phải/Taskbar bị đơ."),
+                new MetricInfoSection("Cách đo thực tế bên trong",
+                    "Điểm = 55% theo handles của explorer.exe (0 điểm ở 1.000, tối đa ở 7.000) + 45% theo tổng handles toàn máy (0 điểm ở 60.000, tối đa ở 360.000)."),
+            }),
+            "CPU" => ("CPU", new[]
+            {
+                new MetricInfoSection("Đang kiểm tra những gì",
+                    "Đo % CPU tổng toàn máy và % của lõi (core) đang bận nhất — phát hiện tình trạng nghẽn 1 lõi mà % tổng không phản ánh được."),
+                new MetricInfoSection("Bao nhiêu là bình thường hay quá tải",
+                    "Bình thường: Tổng CPU dưới ~40%, lõi bận nhất dưới ~60%. Quá tải: Lõi bận nhất gần 100% dù CPU tổng vẫn thấp — dấu hiệu 1 app đơn luồng đang ăn hết 1 lõi, vẫn gây giật dù Task Manager tổng quan trông bình thường."),
+                new MetricInfoSection("Cách đo thực tế bên trong",
+                    "Điểm = 45% theo % CPU tổng toàn máy + 55% theo % của lõi bận nhất, đọc qua PerformanceCounter mỗi lần quét."),
+            }),
+            "Startup" => ("Startup Log Score", new[]
+            {
+                new MetricInfoSection("Đang kiểm tra những gì",
+                    "Đọc toàn bộ app được đăng ký tự khởi động (khóa Run HKCU/HKLM + thư mục Startup) và đối chiếu với tiến trình đang chạy thật, kèm RAM đang dùng thực tế."),
+                new MetricInfoSection("Bao nhiêu là bình thường hay quá tải",
+                    "Bình thường: ít app khởi động được bật, không app nào nặng riêng lẻ. Quá tải: nhiều app bật có điểm ảnh hưởng ≥40, hoặc tổng RAM của các app khởi động đang bật+đang chạy chiếm tỷ lệ lớn RAM máy — cả hai đều làm chậm lúc mở máy và tiếp tục ăn RAM/CPU sau đó."),
+                new MetricInfoSection("Cách đo thực tế bên trong",
+                    "Điểm = giá trị cao hơn giữa (% app khởi động đang bật thuộc loại \"nặng\", điểm ảnh hưởng ≥40) và (RAM của các app khởi động đang bật+đang chạy / tổng RAM máy, nhân ×4) — cả hai đọc từ dữ liệu tiến trình thật, không ước lượng."),
+            }),
+            _ => ("NVMe SSD & GPU", new[]
+            {
+                new MetricInfoSection("Đang kiểm tra những gì",
+                    "Đo độ trễ (latency) đọc/ghi ổ đĩa và % VRAM (bộ nhớ GPU) đang dùng so với tổng dung lượng."),
+                new MetricInfoSection("Bao nhiêu là bình thường hay quá tải",
+                    "Bình thường: Độ trễ ổ đĩa dưới ~6ms, VRAM dùng dưới ~75%. Quá tải: Độ trễ trên ~25ms (ổ đĩa nghẽn I/O) hoặc VRAM trên ~75% và tăng dần tới gần hết dung lượng — dùng VRAM vừa phải để cache của trình duyệt/app là bình thường, không tính là lỗi."),
+                new MetricInfoSection("Cách đo thực tế bên trong",
+                    "Điểm = giá trị cao hơn giữa (độ trễ ổ đĩa × 4, tối đa ở 25ms) và (áp lực VRAM, chỉ tính từ mốc 75% sử dụng trở lên) — vì dùng VRAM để cache vừa phải là bình thường, chỉ khi gần cạn dung lượng mới thực sự gây giật."),
+            }),
+        };
     }
 
     private void ToggleDeepScan()
@@ -1183,9 +1315,29 @@ public sealed class MainForm : Form
         _btnTabStartup.Invalidate();
 
         int heavyCount = _startupApps.Count(s => s.IsEnabled && s.LagImpactScore >= 40);
-        _lblStartupSummary.Text = _isEnglish
-            ? $"Found {_startupApps.Count} startup apps • {heavyCount} heavy apps affecting performance"
-            : $"Phát hiện {_startupApps.Count} app khởi động • {heavyCount} app đang chạy nặng máy";
+        int enabledCount = _startupApps.Count(s => s.IsEnabled);
+        long startupRamBytes = _startupApps.Where(s => s.IsEnabled && s.IsRunning).Sum(s => s.RunningRamBytes);
+
+        int startupScore = heavyCount * 100 / Math.Max(1, enabledCount);
+        if (_latestSnapshot != null && _latestSnapshot.RamTotalBytes > 0)
+        {
+            int ramShareScore = (int)(startupRamBytes * 100 / _latestSnapshot.RamTotalBytes * 4);
+            startupScore = Math.Max(startupScore, ramShareScore);
+        }
+        startupScore = Math.Clamp(startupScore, 0, 100);
+
+        _cardStartupScore.Score = startupScore;
+        _cardStartupScore.SeverityLabel = SeverityText(TelemetryEngine.ToSeverity(startupScore));
+        _cardStartupScore.Description = _isEnglish
+            ? "Heavy startup apps slow down boot and keep eating RAM in the background"
+            : "App khởi động nặng làm chậm lúc mở máy và tốn RAM khi chạy ngầm";
+        _cardStartupScore.BottomLeftText = _isEnglish
+            ? $"Found {_startupApps.Count} startup apps • {heavyCount} heavy"
+            : $"Phát hiện {_startupApps.Count} app khởi động • {heavyCount} nặng";
+        _cardStartupScore.BottomRightText = _isEnglish
+            ? $"Using {FormatGb(startupRamBytes)} RAM"
+            : $"Đang dùng {FormatGb(startupRamBytes)} RAM";
+        _cardStartupScore.Invalidate();
 
         RenderStartupGrid();
     }
