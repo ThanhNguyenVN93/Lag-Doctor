@@ -412,7 +412,10 @@ public sealed class TelemetryEngine : IDisposable
         // NVMe SSD & GPU score (0-100)
         double diskScore = Math.Clamp(snap.DiskLatencyMs * 4.0, 0, 100); // 25ms avg latency = 100
         double vramPct = snap.VramTotalBytes > 0 ? (snap.VramUsedBytes * 100.0 / snap.VramTotalBytes) : 0;
-        snap.DiskGpuScore = (int)Math.Clamp(Math.Round(Math.Max(diskScore, vramPct * 0.6)), 0, 100);
+        // Moderate VRAM usage (apps/browsers caching GPU resources) is normal and does not stutter;
+        // real contention only shows up as usage approaches exhaustion, so score it from 75% up.
+        double vramPressureScore = Math.Clamp((vramPct - 75.0) * 4.0, 0, 100);
+        snap.DiskGpuScore = (int)Math.Clamp(Math.Round(Math.Max(diskScore, vramPressureScore)), 0, 100);
 
         // Overall Lag Score
         snap.OverallLagScore = (int)Math.Clamp(Math.Round(

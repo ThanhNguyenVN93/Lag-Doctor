@@ -94,7 +94,7 @@ public sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = "LagDoctor v1.0 - Real-time Lag Diagnostics";
+        Text = $"LagDoctor v{System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(2)} - Real-time Lag Diagnostics";
         Size = new Size(1300, 840);
         MinimumSize = new Size(1100, 720);
         StartPosition = FormStartPosition.CenterScreen;

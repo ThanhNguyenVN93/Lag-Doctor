@@ -1,7 +1,7 @@
 # PROGRESS.md — LagDoctor (`frm_lag_doctor`)
 
 ## Current State (2026-12-07)
-- **Status:** Interactive Dark UI upgraded & verified; builds with `0 Warning(s), 0 Error(s)` on `.NET 10` (`Release`), smoke-tested at `~33.8 MB` RAM.
+- **Status:** Interactive Dark UI upgraded & verified; builds with `0 Warning(s), 0 Error(s)` on `.NET 10` (`Release`), smoke-tested at `~33.8 MB` RAM. Versioned `v1.1.0` (`<Version>` in `frm_lag_doctor.csproj`; window title reads it via `Assembly.GetExecutingAssembly().GetName().Version`).
 - **Implemented:**
   - `Core/TelemetryEngine.cs` & `Core/NativeInterop.cs`: Live capture of RAM/Pagefile, Total Handles & `explorer.exe` handles, Per-core CPU + Total CPU, Disk latency (ms) & GPU VRAM, grouped process table with extracted icons, Lag Score (0–100), and Windows DWM dark title bar support (`EnableDarkTitleBar`).
   - `Core/StartupAnalyzer.cs`: Scans Registry Run keys + Startup folder + `StartupApproved`, correlates with running processes, supports safe Enable/Disable toggle.
@@ -15,8 +15,9 @@
     - Process table with persistent row selection across refreshes, localized context menu, and an inline quick-action bar (`Trim RAM`, `Lower CPU`, `Restart Explorer`, `Kill App`).
     - Startup tab with `All` / `Enabled` / `Heavy` filters and live search.
   - `Core/StartupAnalyzer.cs`: Now also scans **Task Scheduler** (via late-bound `Schedule.Service` COM, no extra NuGet dependency) for tasks with a Boot or Logon trigger and an Exec action, listed alongside Run-key/Startup-folder entries with `Source = "Task Scheduler"`; Enable/Disable toggle supported for these tasks too (`task.Enabled`).
+  - `Core/TelemetryEngine.cs` `ComputeScores`: Fixed a Lag Score false-positive spotted from a real snapshot (16GB RAM, VRAM 7.7/16GB ≈ 48% used) — the old `DiskGpuScore` scaled linearly with raw VRAM usage % (`vramPct * 0.6`), so routine GPU memory caching by browsers/apps (normal well under capacity) inflated the "SSD/GPU" dimension even with no actual stutter. VRAM pressure now only scores once usage is within 25 points of exhaustion (`Clamp((vramPct - 75) * 4, 0, 100)`), since real GPU-memory-driven lag shows up near capacity, not at moderate usage.
 - **Interactive UI Prototype:** Saved in Antigravity conversation artifact `lag_doctor_ui_prototype.html`.
 
 ## Next Potential Enhancements
-- Add app icon (`app.ico`) and GitHub Actions release workflow (matching `frm_sys_monitor` / `frm_CAMLogCleaner`).
-- Fine-tune Lag Score weights & thresholds on low-RAM (2–4 GB) test machines.
+- Add `app.ico` + GitHub Actions CI/release workflow once this repo has a GitHub remote to run them against (currently no remote configured).
+- Fine-tune RAM/Handles/CPU score weights & thresholds on low-RAM (2–4 GB) test machines; the VRAM-pressure fix above was the first data-driven pass, done from a single real snapshot rather than dedicated test hardware.

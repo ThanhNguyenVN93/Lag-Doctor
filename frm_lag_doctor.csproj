@@ -8,6 +8,9 @@
     <Nullable>enable</Nullable>
     <AssemblyName>LagDoctor</AssemblyName>
     <RootNamespace>frm_lag_doctor</RootNamespace>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PlatformTarget>x64</PlatformTarget>
