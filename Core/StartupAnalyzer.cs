@@ -17,6 +17,7 @@ public static class StartupAnalyzer
         ReadRegistryRun(Registry.LocalMachine, "HKLM", RunSubKey, ApprovedRunSubKey, list);
         ReadRegistryRun(Registry.LocalMachine, "HKLM (32-bit)", RunWowSubKey, ApprovedRunSubKey, list);
         ReadStartupFolder(Environment.SpecialFolder.Startup, "Startup Folder", list);
+        ReadTaskScheduler(list);
 
         // Cross-reference with currently running process groups
         if (latestSnapshot != null)
@@ -124,9 +125,125 @@ public static class StartupAnalyzer
         catch { }
     }
 
+    private const string TaskSchedulerSourceLabel = "Task Scheduler";
+
+    private static void ReadTaskScheduler(List<StartupAppInfo> output)
+    {
+        try
+        {
+            Type? schedulerType = Type.GetTypeFromProgID("Schedule.Service");
+            if (schedulerType == null) return;
+
+            dynamic? service = Activator.CreateInstance(schedulerType);
+            if (service == null) return;
+
+            service.Connect();
+            EnumerateTaskFolder(service.GetFolder(@"\"), output);
+        }
+        catch { }
+    }
+
+    private static void EnumerateTaskFolder(dynamic folder, List<StartupAppInfo> output)
+    {
+        try
+        {
+            foreach (dynamic task in folder.GetTasks(1)) // 1 = include hidden tasks
+            {
+                try
+                {
+                    if (!(bool)task.Enabled) continue;
+
+                    dynamic triggers = task.Definition.Triggers;
+                    bool runsAtLogonOrBoot = false;
+                    int triggerCount = (int)triggers.Count;
+                    for (int i = 1; i <= triggerCount; i++)
+                    {
+                        int triggerType = (int)triggers[i].Type;
+                        // TASK_TRIGGER_BOOT = 8, TASK_TRIGGER_LOGON = 9
+                        if (triggerType == 8 || triggerType == 9)
+                        {
+                            runsAtLogonOrBoot = true;
+                            break;
+                        }
+                    }
+                    if (!runsAtLogonOrBoot) continue;
+
+                    dynamic actions = task.Definition.Actions;
+                    if ((int)actions.Count < 1) continue;
+
+                    dynamic action = actions[1];
+                    if ((int)action.Type != 0) continue; // TASK_ACTION_EXEC
+
+                    string exePath = (string?)action.Path ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(exePath)) continue;
+                    string args = (string?)action.Arguments ?? string.Empty;
+
+                    output.Add(new StartupAppInfo
+                    {
+                        Name = (string)task.Name,
+                        Command = string.IsNullOrEmpty(args) ? exePath : $"{exePath} {args}",
+                        ExecutablePath = exePath,
+                        Source = TaskSchedulerSourceLabel,
+                        RegistrySubKey = (string)task.Path,
+                        IsEnabled = true
+                    });
+                }
+                catch { }
+            }
+
+            foreach (dynamic subFolder in folder.GetFolders(0))
+            {
+                EnumerateTaskFolder(subFolder, output);
+            }
+        }
+        catch { }
+    }
+
+    private static bool TrySetTaskSchedulerEnabled(StartupAppInfo item, bool enable, out string error)
+    {
+        error = string.Empty;
+        try
+        {
+            Type? schedulerType = Type.GetTypeFromProgID("Schedule.Service");
+            if (schedulerType == null)
+            {
+                error = "Task Scheduler COM service is unavailable.";
+                return false;
+            }
+
+            dynamic? service = Activator.CreateInstance(schedulerType);
+            if (service == null)
+            {
+                error = "Task Scheduler COM service is unavailable.";
+                return false;
+            }
+
+            service.Connect();
+            string folderPath = item.RegistrySubKey.Contains('\\')
+                ? item.RegistrySubKey[..item.RegistrySubKey.LastIndexOf('\\')]
+                : @"\";
+            dynamic folder = service.GetFolder(string.IsNullOrEmpty(folderPath) ? @"\" : folderPath);
+            dynamic task = folder.GetTask(item.Name);
+            task.Enabled = enable;
+            item.IsEnabled = enable;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
     public static bool TrySetStartupEnabled(StartupAppInfo item, bool enable, out string error)
     {
         error = string.Empty;
+
+        if (item.Source == TaskSchedulerSourceLabel)
+        {
+            return TrySetTaskSchedulerEnabled(item, enable, out error);
+        }
+
         if (string.IsNullOrEmpty(item.RegistryHive))
         {
             error = "Startup folder items cannot be toggled via registry.";

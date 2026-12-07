@@ -14,9 +14,9 @@
     - `Deep Scan 60s` live progress bar and peak/average summary toast upon completion.
     - Process table with persistent row selection across refreshes, localized context menu, and an inline quick-action bar (`Trim RAM`, `Lower CPU`, `Restart Explorer`, `Kill App`).
     - Startup tab with `All` / `Enabled` / `Heavy` filters and live search.
+  - `Core/StartupAnalyzer.cs`: Now also scans **Task Scheduler** (via late-bound `Schedule.Service` COM, no extra NuGet dependency) for tasks with a Boot or Logon trigger and an Exec action, listed alongside Run-key/Startup-folder entries with `Source = "Task Scheduler"`; Enable/Disable toggle supported for these tasks too (`task.Enabled`).
 - **Interactive UI Prototype:** Saved in Antigravity conversation artifact `lag_doctor_ui_prototype.html`.
 
 ## Next Potential Enhancements
 - Add app icon (`app.ico`) and GitHub Actions release workflow (matching `frm_sys_monitor` / `frm_CAMLogCleaner`).
-- Add Task Scheduler startup items to `StartupAnalyzer.cs`.
 - Fine-tune Lag Score weights & thresholds on low-RAM (2–4 GB) test machines.
